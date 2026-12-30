@@ -1,17 +1,6 @@
 # Credits
 
-## Google Maps Scraper Kit, by Mahan
-
-This project is a modified copy of [Google Maps Scraper Kit](https://github.com/Mahanaicoach/google-maps-scraper-kit)
-**version 2.3.2**, by Mahan ([@Mahanaicoach](https://github.com/Mahanaicoach)), released under the MIT License
-(see [LICENSE](LICENSE)). The Google Maps engine (`engine/`) and the search script (`scripts/engine.py`,
-`scripts/scrape.py` and their tests) are Mahan's work. Mahan does not maintain or endorse this version.
-
-Changed or added here: website status and tool detection (`scripts/solutions.*`), profile, targets, scoring and messages
-(`scripts/profil.py`, `score.py`, `signes.json`, `page.py`, `prospecter.py`), the skill and the documentation. Removed: the
-web interface, its city and category lists, the Docker setup and the update check.
-
-Later versions of the original kit use another licence (AGPL). None of their code is used here.
+License and copyright notices for the code in this repository: [LICENSE](LICENSE).
 
 ## Original design of the job API: gosom/google-maps-scraper
 
@@ -36,8 +25,8 @@ open-source licenses listed in its `LICENSE.headless_shell` file.
 ## Website signals adapted from OpenLeadFinder
 
 The `--tech` detection patterns, the intent score and the obfuscated-email patterns in
-`scripts/scrape.py`, and its private-address guard, are adapted from OpenLeadFinder, Mahan's
-self-hosted lead finder. It is released under the MIT License, Copyright (c) 2026 OpenLeadFinder
+`scripts/scrape.py`, and its private-address guard, are adapted from OpenLeadFinder.
+It is released under the MIT License, Copyright (c) 2026 OpenLeadFinder
 contributors, with the license text below.
 
 ## MIT License text (OpenLeadFinder)

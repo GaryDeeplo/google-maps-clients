@@ -45,7 +45,7 @@ JS_END = f"""(() => {{
 }})()"""
 # Google's consent page in any language: its "Reject all" form posts set_eom=true to
 # consent.google.com/save (the "Accept all" form posts false). The button texts are the fallback.
-# Not seen live from the kit's test machines (Google skips it outside the EEA, and the cookies
+# Not seen live from the test machines (Google skips it outside the EEA, and the cookies
 # above usually skip it inside), so both ways stay.
 CONSENT_WORDS = ("reject all", "accept all", "alle ablehnen", "alle akzeptieren", "tout refuser", "tout accepter",
                  "rechazar todo", "aceptar todo", "rifiuta tutto", "accetta tutto", "rejeitar tudo", "aceitar tudo",

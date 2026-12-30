@@ -1,6 +1,6 @@
 # Google Maps Clients : trouve tes clients, avec le message à leur envoyer
 
-Un skill gratuit créé par **[Deeplo](https://www.deeplo.be)**, agence IA, logiciel et marketing en Belgique.
+Un skill gratuit proposé par **[Deeplo](https://www.deeplo.be)**, agence IA, logiciel et marketing en Belgique.
 [Site](https://www.deeplo.be) · [LinkedIn](https://www.linkedin.com/company/deeplo) · [Instagram](https://www.instagram.com/deeplo.be/) · [YouTube](https://www.youtube.com/@gary.deeplo) · [TikTok](https://www.tiktok.com/@gary_deeplo)
 
 Un skill pour **Claude Code** qui trouve des clients près de chez vous. Il vous demande ce que vous savez faire, propose
@@ -78,5 +78,5 @@ Une question, un problème ? Ouvrez une « Issue » sur cette page.
 
 ## Licence et crédits
 
-Projet indépendant, sans lien avec Google. Licence MIT : utilisez-le, modifiez-le, partagez-le. Le moteur de recherche vient de
-[Google Maps Scraper Kit](https://github.com/Mahanaicoach/google-maps-scraper-kit) 2.3.2, de Mahan. Détails : [CREDITS.md](CREDITS.md).
+Projet indépendant, sans lien avec Google. Licence MIT : utilisez-le, modifiez-le, partagez-le.
+Textes de licence : [LICENSE](LICENSE) et [CREDITS.md](CREDITS.md).

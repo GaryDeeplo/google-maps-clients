@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Google Maps scraper CLI for lead generation: turns a keyword and a place into a CSV of the 8 lead fields.
 
-Uses only the Python standard library (no pip installs) and drives the kit's local engine.
+Uses only the Python standard library (no pip installs) and drives the local engine.
 
 Single keyword:
     python3 scripts/scrape.py "gyms in Miami FL" 25.7617 -80.1918 --depth 5

@@ -247,7 +247,7 @@ def plus_code(lat, lon):
 
 def parse_place(body, limit=5):
     """review_count, reviews_per_rating, up to `limit` user_reviews and the PANEL_FIELDS from one
-    `/maps/preview/place` response. Reviewer names and photos are left out: the kit collects business
+    `/maps/preview/place` response. Reviewer names and photos are left out: this tool collects business
     data, not people."""
     if body.startswith(")]}'"):
         body = body.split("\n", 1)[-1]

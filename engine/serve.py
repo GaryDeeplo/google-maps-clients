@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The kit's own engine: the Google Maps scraper's HTTP API, on this machine only.
+"""The local engine: the search's HTTP API, on this machine only.
 
     python3 engine/serve.py               # port from SCRAPER_PORT (environment, then .env), default 8747
     python3 engine/serve.py --port 8190
@@ -382,7 +382,7 @@ def make_servers(port, store, worker, api_key="", host="127.0.0.1"):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="The kit's Google Maps engine (local HTTP API).")
+    ap = argparse.ArgumentParser(description="Local search engine (HTTP API).")
     ap.add_argument("--port", type=int, help="default: SCRAPER_PORT from the environment or .env, else 8747")
     ap.add_argument("--data", default=os.path.join(browser.HOME, "data"), help="jobs and results folder")
     ap.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "0.0.0.0"),
