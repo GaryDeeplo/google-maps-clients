@@ -3,7 +3,7 @@
 
     python scripts/score.py output/<dossier>/<liste>.csv --cible <id>    renote une liste sans refaire la recherche
 
-scripts/scrape.py appelle appliquer(rows, …) une fois les sites lus. Les règles viennent du profil validé
+scripts/prospecter.py appelle appliquer(rows, …) une fois les sites lus. Les règles viennent du profil validé
 (profil.json) et de scripts/signes.json. Aucun modèle de langage ici : les phrases sont écrites d'avance,
 et seuls le nom de l'entreprise et des chiffres viennent de la fiche, donc rien de ce qui est écrit sur un
 site ne peut se glisser dans un message.
@@ -240,7 +240,7 @@ def _mot(mot, texte):
 
 def _hors(row, c, liste):
     cat, titre = row.get("category") or "", row.get("title") or ""
-    if re.search(r"d[ée]finitivement|permanent|dauerhaft", row.get("status") or "", re.I):
+    if re.search(r"d[ée]finiti|permanent|dauerhaft", row.get("status") or "", re.I):
         return "fermé définitivement"
     if refuse(row, liste):
         return STOP
@@ -333,25 +333,20 @@ def charger(cid):
 
 
 def enregistrer(chemin, rows):
-    """Réécrit une liste, avec « ; » : c'est ce qu'attend un Excel en français."""
-    import csv
-    import scrape
-    fields = colonnes(list(rows[0]))
-    with open(chemin, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore", delimiter=";")
-        w.writeheader()
-        w.writerows([{k: scrape.csv_safe(r.get(k, "")) for k in fields} for r in rows])
+    """Réécrit une liste, le score juste après le nom."""
+    import listes
+    listes.ecrire(chemin, rows, colonnes(list(rows[0])))
 
 
 def main():
-    import scrape
+    import listes
     ap = argparse.ArgumentParser(description="Renote une liste déjà récoltée avec le profil actuel, sans refaire la recherche.")
     ap.add_argument("fichier")
     ap.add_argument("--cible", required=True)
     a = ap.parse_args()
     try:
         p, c = charger(a.cible)
-        rows = scrape.load_rows(a.fichier)
+        rows = listes.charger(a.fichier)
     except (profil.Erreur, OSError, ValueError) as e:
         sys.exit(f"✗ {e}")
     if not rows or "statut_site" not in rows[0]:

@@ -7,7 +7,7 @@
 The catalogue is scripts/solutions.json: add a tool there, no code to change. Only technical traces
 count (a script, an iframe, a form, a file path, the generator tag, a Google Tag Manager tag), never
 a tool's name in the page's text. A plain link counts only for tools people reach through a link
-(booking, delivery). Standard library only, no network: scripts/scrape.py fetches the pages.
+(booking, delivery). Standard library only, no network: scripts/sites.py fetches the pages.
 """
 import datetime, functools, html as _html, json, os, re, urllib.parse
 
@@ -19,7 +19,7 @@ NO_SITE, SOCIAL, PLATFORM = "pas de site", "réseau social seulement", "fiche su
 ACTIVE, EMPTY, DOWN = "site actif", "site vide ou en construction", "site inaccessible"
 BLOCKED, FOREIGN = "site non lisible par le robot", "site à vérifier (peut-être pas le sien)"
 INSECURE = "certificat de sécurité invalide"  # browsers show a warning instead of the site
-BAD_CERT, CLOSED = "cert", "closed"  # what scrape.py passes to site_status for a failed TLS connection
+BAD_CERT, CLOSED = "cert", "closed"  # what sites.py passes to site_status for a failed TLS connection
 WITHOUT_SITE = (NO_SITE, SOCIAL, PLATFORM)
 UNKNOWN = (DOWN, BLOCKED, FOREIGN, INSECURE, "")  # nothing can be said about the tools in use
 

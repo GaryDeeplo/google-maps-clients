@@ -29,7 +29,7 @@ pour Excel.
 
 ## Installation
 
-Il vous faut [Claude Code](https://claude.com/claude-code) et Python 3.9 ou plus récent. Aucune clé, aucun abonnement en plus.
+Il vous faut [Claude Code](https://claude.com/claude-code), Python 3.9 ou plus récent, et Chrome, Edge ou Brave. Aucune clé, aucun abonnement en plus.
 
 1. Cliquez sur **Code → Download ZIP** en haut de cette page, puis décompressez le dossier.
 2. Ouvrez ce dossier dans Claude Code.
@@ -42,7 +42,7 @@ Il vous faut [Claude Code](https://claude.com/claude-code) et Python 3.9 ou plus
 |---|---|---|
 | 1. Vos compétences | racontez ce que vous faites, en deux ou trois phrases | pose quelques questions à choix |
 | 2. Vos cibles | **gardez ou refusez chaque cible** et corrigez le ton | propose 3 à 5 cibles, avec un message d'exemple |
-| 3. La recherche | patientez une à deux minutes par cible et par ville | cherche, lit les sites et classe |
+| 3. La recherche | patientez une à deux minutes par cible et par ville, sans fermer ni réduire la fenêtre Chrome qui s'ouvre | cherche, lit les sites et classe |
 | 4. Les messages | relisez, ajustez et envoyez vous-même | prépare tout, n'envoie rien |
 
 Ensuite, dites simplement : « donne-m'en d'autres », « cherche aussi à Liège », « ajoute les hôtels », ou « cette personne ne
@@ -60,7 +60,7 @@ veut plus être contactée ».
   Vérifiez la règle de votre pays : ceci n'est pas un conseil juridique.
 - **Google** n'autorise pas la collecte automatique dans ses conditions d'utilisation. Vous utilisez cet outil sous votre
   responsabilité. À petite échelle, le risque habituel est un blocage temporaire de votre connexion.
-- **Testé sous Windows 11.** Le moteur est prévu pour Mac et Linux, mais cette version n'y a pas encore été essayée.
+- **Testé sous Windows 11.** Il est prévu pour Mac et Linux, mais cette version n'y a pas encore été essayée.
 
 Une question, un problème ? Ouvrez une « Issue » sur cette page.
 
@@ -76,7 +76,6 @@ Une question, un problème ? Ouvrez une « Issue » sur cette page.
 | YouTube | [@gary.deeplo](https://www.youtube.com/@gary.deeplo) |
 | TikTok | [@gary_deeplo](https://www.tiktok.com/@gary_deeplo) |
 
-## Licence et crédits
+## Licence
 
-Projet indépendant, sans lien avec Google. Licence MIT : utilisez-le, modifiez-le, partagez-le.
-Textes de licence : [LICENSE](LICENSE) et [CREDITS.md](CREDITS.md).
+Projet indépendant, sans lien avec Google. Licence MIT : utilisez-le, modifiez-le, partagez-le. Texte complet : [LICENSE](LICENSE).

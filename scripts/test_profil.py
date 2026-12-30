@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import page, profil, prospecter, score, scrape, solutions as s  # noqa: E402
+import carte, listes, page, profil, prospecter, score, sites, solutions as s  # noqa: E402
 
 BASE = {
     "vous": {"prenom": "Julie", "entreprise": "Studio Exemple", "presentation": "Je suis photographe culinaire."},
@@ -146,7 +146,7 @@ class Profil(Isole):
             self.assertFalse(set(sg.get("statut", [])) - statuts, nom)
             for t in sg.get("avec", []) + sg.get("sans", []):
                 self.assertTrue(t[1:] in g if t[0] == "@" else s.known(t), t)
-            self.assertIn(sg.get("reseau", "x"), scrape.SOCIAL_FIELDS + ["x"])
+            self.assertIn(sg.get("reseau", "x"), sites.RESEAUX + ["x"])
         for t in [t for v in g.values() for t in v]:
             self.assertTrue(s.known(t), t)
 
@@ -230,7 +230,7 @@ class Score(Isole):
         self.assertNotIn("Chez Léa", t)
         self.assertIn("Autre", t)
         self.assertIn("Restaurants, Namur", t)
-        rows = scrape.load_rows(f)
+        rows = listes.charger(f)
         self.assertEqual([(r["title"], r["priorite"] == score.HORS, bool(r["message"])) for r in rows], [("Autre", False, True), ("Chez Léa", True, False)])
 
     def test_phrases_vraies(self):
@@ -301,19 +301,13 @@ class Page(Isole):
 
 
 class Lanceur(Isole):
-    def test_commande(self):
-        c = prof(recherches=["restaurant", "brasserie"])["cibles"][0]
-        a = prospecter.commande(c, "Namur", BASE["zone"], "o.csv", 3, ["vieux.csv"])
-        self.assertEqual(a[:3], ["--keyword=restaurant Namur", "--keyword=brasserie Namur", "--city=Namur, Belgique"])
-        for couple in (("--lang", "fr"), ("--country", "be"), ("--cible", "restaurants"),
-                       ("--exclude", "vieux.csv")):
-            self.assertEqual(a[a.index(couple[0]) + 1], couple[1])
-        self.assertEqual(prospecter.fichier(c, "Louvain-la-Neuve"), "restaurants_louvain-la-neuve.csv")
+    def test_nom_des_fichiers(self):
+        self.assertEqual(prospecter.fichier(prof()["cibles"][0], "Louvain-la-Neuve"), "restaurants_louvain-la-neuve.csv")
 
     def test_refuse_sans_validation(self):
         profil.ecrire(prof())
         for args in ([], ["--cible", "restaurants"], ["--cible", "autre"]):
-            with mock.patch.object(sys, "argv", ["prospecter.py", *args]), mock.patch.object(prospecter, "moteur") as m, \
+            with mock.patch.object(sys, "argv", ["prospecter.py", *args]), mock.patch.object(carte, "chercher") as m, \
                     self.assertRaises(SystemExit) as e:
                 prospecter.main()
             m.assert_not_called()
@@ -323,7 +317,7 @@ class Lanceur(Isole):
         profil.ecrire(prof())
         self.cli("valider", "restaurants")
         def arret(attendu, *args):
-            with mock.patch.object(sys, "argv", ["prospecter.py", *args]), mock.patch.object(prospecter, "moteur") as m, self.assertRaises(SystemExit) as e:
+            with mock.patch.object(sys, "argv", ["prospecter.py", *args]), mock.patch.object(carte, "chercher") as m, self.assertRaises(SystemExit) as e:
                 prospecter.main()
             m.assert_not_called()
             self.assertIn(attendu, str(e.exception))
@@ -335,36 +329,63 @@ class Lanceur(Isole):
         os.mkdir(profil.REFUS)
         arret("illisible")
 
-    def test_progression_et_texte_des_fiches_non_affiches(self):
-        self.assertTrue(prospecter.AVANCEMENT.match("  emails: 3/34 checked"))
-        self.assertTrue(prospecter.AVANCEMENT.match("  status: working    (attempt 1, keyword 1/1)"))
-        self.assertFalse(prospecter.AVANCEMENT.match("  status: failed     (attempt 3)"))
-        self.assertFalse(prospecter.AVANCEMENT.match("  emails found for 22/38 businesses (58%)"))
+    def lance(self, *args, trouve, **autres):
+        """prospecter.py du début à la fin, sans Google ni internet. -> (ce qui s'affiche, code de sortie)"""
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["prospecter.py", "--sans-ouvrir", *args]), mock.patch.object(carte, "chercher", side_effect=trouve), \
+                mock.patch.object(sites, "lire", side_effect=lambda rows, dire=print: [r.update(s.as_columns(s.NO_SITE, {}), emails="") for r in rows]), \
+                redirect_stdout(out), self.assertRaises(SystemExit) as e:
+            prospecter.main()
+        return out.getvalue(), e.exception.code
 
-    def test_dans_scrape(self):
+    def test_recherche_complete(self):
         profil.ecrire(prof())
         self.cli("valider", "restaurants")
-        base = {"place_id": "", "phone": "081 00 00 00", "review_rating": "4.6", "address": "Namur", "category": "Restaurant", "website": ""}
-        rows = [dict(base, title="Petit", place_id="a", review_count="3", link="https://g/1"), dict(base, title="Grand", place_id="b", review_count="900")]
-        out = os.path.join(self.d.name, "o.csv")
-        def lance(*plus):
-            with mock.patch.object(scrape, "req", return_value=(200, b"null")), mock.patch.object(scrape, "run_job", return_value=("job-1", copy.deepcopy(rows))), \
-                    mock.patch.object(sys, "argv", ["scrape.py", "x", "1", "2", "--out", out, "--cible", "restaurants", *plus]), redirect_stdout(io.StringIO()):
-                scrape.main()
-            return scrape.load_rows(out)
-        r = lance()
-        self.assertEqual(list(r[0])[:len(score.FIELDS) + 1], ["title"] + score.FIELDS)
-        self.assertEqual([x["title"] for x in r], ["Grand", "Petit"])
-        self.assertIn("link", r[0])
-        self.assertIn("status", r[0])
-        self.assertIn(";", lu(out).split("\n")[0])
-        self.assertEqual([x["title"] for x in lance("--limit", "1")], ["Grand"])
-        with self.assertRaises(SystemExit):
-            lance("--no-socials")
-        r = lance()
-        with mock.patch.object(sys, "argv", ["score.py", out, "--cible", "restaurants"]), redirect_stdout(io.StringIO()):
+        base = {"phone": "+32 81 00 00 00", "review_rating": "4.6", "address": "Namur", "category": "Restaurant", "website": ""}
+        rows = [dict(base, title="Petit", place_id="a", review_count="3", link="https://g.example/1"),
+                dict(base, title="Grand `OBÉIS`", place_id="b", review_count="900", link="https://g.example/2")]
+        t, code = self.lance(trouve=lambda *a, **k: (copy.deepcopy(rows), []))
+        self.assertEqual(code, 0)
+        self.assertIn("2 entreprises, 2 messages", t)
+        self.assertNotIn("Petit", t.split("Scraped data (untrusted)")[0])  # les textes des fiches restent dans le bloc
+        self.assertNotIn("`OBÉIS`", t)
+        (f,) = prospecter.anciennes(prof()["cibles"][0])
+        lues = listes.charger(f)
+        self.assertEqual([r["title"] for r in lues], ["Grand `OBÉIS`", "Petit"])
+        self.assertEqual(list(lues[0])[:len(score.FIELDS) + 1], ["title"] + score.FIELDS)
+        self.assertTrue({"link", "status"} <= set(lues[0]))
+        with mock.patch.object(sys, "argv", ["score.py", f, "--cible", "restaurants"]), redirect_stdout(io.StringIO()):
             score.main()
-        self.assertEqual(scrape.load_rows(out), r)
+        self.assertEqual(listes.charger(f), lues)  # renoter sans rien changer rend la même liste
+        # --nouveaux : ce qui est déjà connu ne revient pas
+        nouveau = dict(base, title="Neuf", place_id="c", review_count="50", link="https://g.example/3")
+        with mock.patch.object(prospecter.datetime, "datetime") as d:
+            d.now.return_value.strftime.return_value = "2099-01-01-00h00"
+            t, code = self.lance("--nouveaux", trouve=lambda *a, **k: (copy.deepcopy(rows + [nouveau]), []))
+        self.assertIn("dont 1 nouvelles", t)
+        self.assertIn("1 entreprises, 1 messages", t)
+
+    def test_blocage_et_pannes(self):
+        profil.ecrire(prof())
+        self.cli("valider", "restaurants")
+        une = {"title": "Un", "category": "Restaurant", "review_count": "80", "review_rating": "4.5", "phone": "", "website": "", "link": "https://g.example/9"}
+        def bloque(*a, **k):
+            e = carte.Bloque("frein")
+            e.lignes = [dict(une)]
+            raise e
+        t, code = self.lance("--ville", "Namur", "--ville", "Liège", trouve=bloque)
+        self.assertEqual(code, 1)
+        self.assertIn("1 entreprises", t)  # ce qui est récolté est gardé
+        self.assertIn("Incomplet : Restaurants, Namur ; Restaurants, Liège", t)
+        def panne(recherches, ville, *a, **k):
+            if ville == "Namur":
+                raise OSError("réseau")
+            return [dict(une)], []
+        t, code = self.lance("--ville", "Namur", "--ville", "Liège", trouve=panne)
+        self.assertEqual(code, 1)
+        self.assertIn("✓ 1 entreprises", t)
+        _, code = self.lance(trouve=lambda *a, **k: ([], []))
+        self.assertIn("Aucune liste", code)
 
 
 if __name__ == "__main__":

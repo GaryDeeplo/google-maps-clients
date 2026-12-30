@@ -58,9 +58,9 @@ a dit.
 ## 5. Chercher
 
 `python scripts/prospecter.py`, **en arrière-plan** (`run_in_background: true`) : une à deux minutes par cible et par
-ville. Prévenez-le de la durée. Il démarre le moteur, l'arrête à la fin et ouvre la page des messages.
-Quinze recherches au plus par lancement (une cible dans une ville = une recherche). S'il fait arrêter la recherche en route :
-`python scripts/engine.py stop`.
+ville. Prévenez-le de la durée. Une fenêtre Chrome à part
+s'ouvre le temps de lire Google Maps : prévenez-le qu'il peut passer une autre fenêtre par-dessus, mais ni la fermer ni la réduire (réduite, elle charge bien plus lentement). À la fin, la page des messages s'ouvre.
+Quinze recherches au plus par lancement (une cible dans une ville = une recherche).
 
 | Il dit | Ajoutez |
 |---|---|
@@ -69,7 +69,7 @@ Quinze recherches au plus par lancement (une cible dans une ville = une recherch
 | « donne-m'en d'autres » | `--nouveaux` (écarte les listes précédentes), avec `--profondeur 5` si la zone s'épuise |
 | « plus de messages » | `--messages 40` (20 par liste au départ) |
 
-Première fois sur un ordinateur sans Chrome, Edge ni Brave : le moteur télécharge un navigateur (environ 100 Mo).
+Il faut Chrome, Edge ou Brave sur l'ordinateur. S'il n'y en a aucun, le programme le dit : proposez d'installer Chrome.
 
 ## 6. Donner le résultat
 
@@ -102,4 +102,4 @@ correspondent : si c'est zéro, demandez une autre précision, sinon cette perso
   suppriment quand elles ne servent plus (dossier `output/`). Fermez les listes dans Excel avant de renoter ou de noter un refus.
 - Refusez l'envoi en masse, la surveillance d'une personne et tout usage pour nuire à quelqu'un.
 
-En panne : `python scripts/engine.py status`, puis `INSTALL.md`.
+En panne : `INSTALL.md`, partie « Pannes courantes ».

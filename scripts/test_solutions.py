@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Offline tests for scripts/solutions.py and its use in scrape.py (standard library only, no network).
+"""Offline tests for scripts/solutions.py and the catalogue (standard library only, no network).
 Run: python3 scripts/test_solutions.py"""
 import io, os, sys, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import scrape, solutions as s  # noqa: E402
+import solutions as s  # noqa: E402
 
 TEXT = "Bienvenue chez nous, agence immobilière à Namur. " * 10
 
@@ -125,43 +125,6 @@ class Status(unittest.TestCase):
         self.assertEqual(kept(None, ["reservation"]), ["rien", "sans"])
         self.assertTrue(s.known("Calendly") and s.known("reservation"))
         self.assertFalse(s.known("inconnu"))
-
-
-class InScrape(unittest.TestCase):
-    def setUp(self):
-        scrape._SITE_INFO.clear()
-
-    def enrich(self, rows, pages):
-        with mock.patch.object(scrape, "_fetch_cached", lambda u: pages.get(u, "")), \
-                mock.patch.object(scrape, "_fetch_html", lambda u, timeout=8: pages.get(u, "")), redirect_stdout(io.StringIO()):
-            scrape.enrich_solutions(rows)
-        return rows
-
-    def test_rows(self):
-        home = f'{TEXT}<a href="/reserver">Réserver</a> GTM-ABC1234'
-        rows = self.enrich([{"website": "https://acme.be/", "category": "Agence immobilière"}, {"website": ""},
-                            {"website": "https://www.facebook.com/x"}, {"website": "https://mort.be/"}],
-                           {"https://acme.be/": home, "https://acme.be/reserver": '<iframe src="https://calendly.com/a"></iframe>',
-                            "https://www.googletagmanager.com/gtm.js?id=GTM-ABC1234": '"resource": {"tags":[{"function":"__bzi"}]}'})
-        self.assertEqual([r["statut_site"] for r in rows], [s.ACTIVE, s.NO_SITE, s.SOCIAL, s.DOWN])
-        self.assertEqual(rows[0]["reservation"], "Calendly")
-        self.assertEqual(rows[0]["mesure_pub"], "Google Tag Manager, LinkedIn Insight")
-        self.assertEqual(rows[3]["reservation"], "")
-
-    def test_platform_page_as_website_counts_as_the_tool(self):
-        (r,) = self.enrich([{"website": "https://salonkee.be/salon/x"}], {})
-        self.assertEqual((r["statut_site"], r["reservation"], r["chat"]), (s.PLATFORM, "Salonkee", ""))
-        self.assertFalse(s.keep(r, None, ["reservation"]))
-
-    def test_broken_deep_link_falls_back_to_the_homepage(self):
-        scrape._SITE_INFO["https://acme.be/contact"] = ("https://acme.be/contact", 404)
-        (r,) = self.enrich([{"website": "https://acme.be/contact"}], {"https://acme.be/": TEXT})
-        self.assertEqual(r["statut_site"], s.ACTIVE)
-
-    def test_no_website_filter_keeps_social_and_platform_pages(self):
-        a = mock.Mock(min_rating=None, min_reviews=None, no_website=True, has_phone=False)
-        self.assertEqual([scrape.keep_row({"website": w}, a) for w in ("", "https://facebook.com/x", "https://www.ubereats.com/x", "https://acme.be")],
-                         [True, True, True, False])
 
 
 if __name__ == "__main__":

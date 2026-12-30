@@ -205,7 +205,7 @@ def refuser(valeur):
     """Ajoute une ligne et écarte aussitôt cette entreprise des listes et des pages déjà faites.
     -> (nombre d'entreprises écartées, fichiers à fermer pour finir)"""
     import page
-    import scrape
+    import listes
     import score
     valeur = " ".join(valeur.split())
     connus = refus()
@@ -215,7 +215,7 @@ def refuser(valeur):
     vus, dossiers, ouverts = set(), set(), []
     for chemin in sorted(glob.glob(os.path.join(glob.escape(SORTIES), "*", "*.csv"))):
         try:
-            rows = scrape.load_rows(chemin)
+            rows = listes.charger(chemin)
         except (OSError, ValueError):
             continue
         pris = [r for r in rows if score.refuse(r, [valeur])]

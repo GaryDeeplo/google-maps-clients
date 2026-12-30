@@ -17,15 +17,15 @@ Vous exécutez, l'utilisateur ne recopie rien. N'installez rien sans son accord.
 1. **Python 3.9 ou plus récent** : `python --version` (`python3 --version` sur Mac et Linux). Absent : proposez
    `winget install Python.Python.3.12` (Windows) ou `brew install python@3.13` (Mac), puis rouvrez le terminal.
    Aucun paquet Python à installer.
-2. **Navigateur** : `python scripts/engine.py status`. « Not running » est normal. La ligne `Browser` nomme le Chrome, Edge ou
-   Brave trouvé. Aucun : prévenez que la première recherche téléchargera un navigateur (environ 100 Mo).
-3. **Vérifier** : `python scripts/test_profil.py` et `python scripts/test_solutions.py` doivent finir par `OK`, puis
-   `python scripts/engine.py start` doit afficher « Engine running ». Arrêtez-le : `python scripts/engine.py stop`.
+2. **Navigateur** : il faut Chrome, Edge, Brave ou Chromium, dans sa version habituelle. Windows a déjà Edge. Absent : proposez d'installer
+   Chrome. Pendant une recherche, une fenêtre à part reste ouverte, sans toucher au profil de l'utilisateur.
+3. **Vérifier** : `python scripts/test_profil.py`, `python scripts/test_solutions.py` et `python scripts/test_moteur.py` doivent finir
+   par `OK`.
 4. Dites que c'est prêt, puis lancez le skill `google-maps-clients` : il commence par les questions de départ.
 
 ## Pannes courantes
 
-- **Port déjà pris** : copiez `.env.example` en `.env` et changez `SCRAPER_PORT`.
-- **Google freine la connexion** (« unusual-traffic page ») : attendez quelques heures, puis cherchez moins de villes à la fois.
-- **Le moteur ne démarre pas** : la raison est à la fin de `.engine/engine.log`.
+- **Google freine cette connexion** : attendez quelques heures, puis cherchez moins de villes à la fois.
+- **« Installez Chrome, Edge ou Brave »** : aucun navigateur trouvé. Installez-en un, puis relancez.
+- **« fermez-le dans Excel »** : la liste est ouverte. Fermez-la, puis recommencez.
 - **Accents illisibles sous Windows** : lancez avec `PYTHONUTF8=1`.

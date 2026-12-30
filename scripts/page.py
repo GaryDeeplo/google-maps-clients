@@ -111,13 +111,13 @@ Quand la raison dit « à vérifier », ouvrez le site avant d'écrire.</p></div
 
 def refaire(dossier, p, combien=20):
     """messages.html d'un dossier de résultats, refaite depuis ses listes. -> (chemin, nombre de prospects)"""
-    import scrape
+    import listes as fichiers
     villes, noms = {profil.plat(v).replace(" ", "-"): v for v in p["zone"]["villes"]}, {c["id"]: c["nom"] for c in p["cibles"]}
     listes = []
     for f in glob.glob(os.path.join(glob.escape(dossier), "*_*.csv")):
         cid, _, lieu = os.path.basename(f)[:-4].partition("_")
         listes.append((list(noms).index(cid) if cid in noms else len(noms), f"{noms.get(cid, cid)}, {villes.get(lieu) or lieu.replace('-', ' ').title()}",
-                       os.path.basename(f), scrape.load_rows(f)))
+                       os.path.basename(f), fichiers.charger(f)))
     listes = [x[1:] for x in sorted(listes, key=lambda x: x[:3])]
     chemin = os.path.join(dossier, "messages.html")
     return chemin, ecrire(chemin, listes, p["zone"]["pays"], combien)
