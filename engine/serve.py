@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""The kit's own engine: the Google Maps scraper's HTTP API, on this machine only.
+
+    python3 engine/serve.py               # port from SCRAPER_PORT (environment, then .env), default 8747
+    python3 engine/serve.py --port 8190
+
+Normally started by `python3 scripts/engine.py start`. Jobs carry a Status, an Error and a Progress,
+resume after a restart, and download as CSV or JSON. It listens on
+127.0.0.1 (and ::1) only, or on 0.0.0.0 inside a container. It refuses a foreign Host (DNS rebinding, 421) or Origin (cross-site
+posts, 403); with SCRAPER_API_KEY set it also wants that X-API-Key (401). No telemetry: it talks to
+Google Maps, for email or socials jobs to the businesses' own websites, and for verify_emails jobs
+to Google's public DNS (dns.google), nothing else.
+Standard library only.
+"""
+import argparse, csv, hmac, html, io, json, os, re, secrets, signal, socket, socketserver, sqlite3, sys, threading, unicodedata
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import browser, jobs  # noqa: E402
+
+for _stream in (sys.stdout, sys.stderr):  # ✓ and accented names on a Windows cp1252 console
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
+VERSION = "2.3.2"
+MARK = f"gmskit-engine/{VERSION}"  # X-Engine header: tells scripts/engine.py this engine from others
+ENV_KEYS = ("SCRAPER_PORT", "SCRAPER_API_KEY", "SCRAPER_HEADLESS")
+MAX_BODY = 1 << 20
+LOCAL = r"(localhost|127\.0\.0\.1|\[::1\])"
+HOST_OK = re.compile(rf"^{LOCAL}(:\d{{1,5}})?$", re.I)
+ORIGIN_OK = re.compile(rf"^https?://{LOCAL}(:\d{{1,5}})?$", re.I)
+JOB_PATH = re.compile(r"^/api/v1/jobs/([0-9a-f-]{36})(/download)?$")
+JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_log_lock = threading.Lock()
+_REPLIED = object()  # body() answered the request itself (a bad body)
+
+
+def file_name(job, jid):
+    """"bakery-in-portland-or-c063a815": the job's search, then the start of its id; names the download."""
+    s = unicodedata.normalize("NFKD", (job or {}).get("Name") or "")
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    return (re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:60] or "results") + "-" + jid[:8]
+
+
+def log(msg):
+    """One line on stderr with a UTC timestamp and its offset. Counts only, never scraped values.
+    A log that cannot be written (full disk, closed stderr) is dropped, never raised."""
+    with _log_lock:
+        try:
+            print(f"{jobs.utc_now()} {msg}", file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
+
+
+def env_value(v):
+    """A .env value: quotes stripped, a trailing " # comment" dropped unless it sits inside the quotes
+    Same rule as scripts/scrape.py."""
+    v = v.strip()
+    if v[:1] in ("\"", "'") and v[0] in v[1:]:
+        return v[1:v.index(v[0], 1)]
+    return v.split(" #", 1)[0].strip()
+
+
+def read_env():
+    """SCRAPER_PORT, SCRAPER_API_KEY and SCRAPER_HEADLESS: the environment wins, then the kit's .env (last line wins,
+    as in scripts/scrape.py)."""
+    found = {}
+    try:
+        with open(os.path.join(browser.KIT, ".env"), encoding="utf-8-sig", errors="replace") as f:
+            for line in f:
+                k, sep, v = line.strip().removeprefix("export ").partition("=")
+                if sep and k.strip() in ENV_KEYS:
+                    found[k.strip()] = env_value(v)
+    except OSError:
+        pass
+    return {k: os.environ.get(k, found.get(k, "")) for k in ENV_KEYS}
+
+
+JOB_PROPS = {
+    "name": {"type": "string", "description": "any label"},
+    "keywords": {"type": "array", "items": {"type": "string"}, "description": "searches, run one after another"},
+    "lang": {"type": "string", "description": "2-letter interface language, e.g. en (category names, hours text)"},
+    "country": {"type": "string", "description": "2-letter country Google ranks and formats results for, e.g. us "
+                                                 "(default: the country of this machine's IP)"},
+    "lat": {"type": "string", "description": "the map's centre, e.g. \"30.2672\"; send lat and lon both, or neither "
+                                             "(then Google places the search by the keyword, e.g. \"cafes in Austin TX\")"},
+    "lon": {"type": "string", "description": "e.g. \"-97.7431\""},
+    "max_time": {"type": "integer", "description": "seconds"},
+    "depth": {"type": "integer", "description": "result batches per keyword, about 20 places each (default 1)"},
+    "zoom": {"type": "integer", "description": "map zoom 1-21 (default 15)"},
+    "email": {"type": "boolean", "description": "visit each website's homepage for emails"},
+    "verify_emails": {"type": "boolean", "description": "with email: check each address's domain over DNS (dns.google), "
+                                                       "drop domains that do not exist, add email_host"},
+    "browser_sites": {"type": "boolean", "description": "optional Playwright retry when HTTP finds no email or social links; adds website_fetch_status"},
+    "socials": {"type": "boolean", "description": "visit each website's homepage for Instagram, Facebook, LinkedIn, "
+                                                 "TikTok, YouTube and X links"},
+    "reviews_max": {"type": "integer", "description": "0-5 reviews per place from its panel, one page load per place (headless supported)"},
+    "proxies": {"type": "array", "items": {"type": "string"},
+                "description": "http(s)://[user:pass@]host:port or socks5://host:port; one per keyword in turn, "
+                               "and the next one when Google refuses a keyword"},
+    "radius": {"type": "integer", "description": "accepted, not used"},
+    "fast_mode": {"type": "boolean", "description": "accepted, not used"},
+}
+OPENAPI = {
+    "openapi": "3.0.3",
+    "info": {"title": "Local search engine", "version": VERSION,
+             "description": "Local only. Create a job, poll its Status until ok or failed (Progress says how far "
+                            "it is), download the CSV or JSON. A job the engine was stopped in the middle of "
+                            f"resumes from its last finished keyword on the next start."},
+    "paths": {
+        "/api/v1/jobs": {
+            "get": {"summary": "List jobs, newest first (null when there are none)"},
+            "post": {"summary": "Create a job; returns 201 {\"id\": \"<uuid>\"}, or 422 {\"code\", \"message\"}",
+                     "requestBody": {"content": {"application/json": {"schema": {
+                         "type": "object", "required": ["name", "keywords", "lang", "max_time"],
+                         "properties": JOB_PROPS}}}}}},
+        "/api/v1/jobs/{id}": {
+            "get": {"summary": "One job: ID, Name, Date, Status (pending, working, ok, failed), Data (proxy "
+                               "passwords masked), Error, Progress (keywords_done, keywords_total, places, percent, "
+                               "stage: queued, search, reviews, websites or done)"},
+            "delete": {"summary": "Delete a job and its results (stops it if it is running)"}},
+        "/api/v1/jobs/{id}/download": {"get": {"summary": "The job's CSV, the rows so far while it works; "
+                                                          "?format=leads for the 8 lead fields and socials with junk "
+                                                          "emails dropped, as scripts/scrape.py writes them; "
+                                                          "?format=json for a JSON array of the same rows"}},
+        "/api/openapi.json": {"get": {"summary": "This description as OpenAPI JSON (the page at /api/docs shows it)"}},
+    },
+}
+
+
+def docs_page(nonce):
+    """/api/docs: OPENAPI as a plain HTML page (no scripts, nothing loaded from elsewhere)."""
+    e = html.escape
+    out = [f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+           "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Engine API</title>"
+           f"<style nonce=\"{nonce}\">:root {{ color-scheme: light dark; }} body {{ margin: 0 auto; max-width: 960px; "
+           "padding: 16px; font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }} code {{ font-size: .95em; }} "
+           "table {{ width: 100%; border-collapse: collapse; }} th, td {{ text-align: left; vertical-align: top; "
+           "padding: 4px 6px; border-bottom: 1px solid #8884; }} .m {{ font-weight: 600; }}</style></head><body>",
+           f"<h1>{e(OPENAPI['info']['title'])} {e(VERSION)}</h1><p>{e(OPENAPI['info']['description'])}</p>",
+           "<p><a href=\"/api/openapi.json\">OpenAPI JSON</a> · "
+           "With SCRAPER_API_KEY set, send it as an <code>X-API-Key</code> header.</p>"]
+    for path, ops in OPENAPI["paths"].items():
+        for method, op in ops.items():
+            out.append(f"<h2><span class=\"m\">{e(method.upper())}</span> <code>{e(path)}</code></h2><p>{e(op['summary'])}</p>")
+            schema = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+            if schema:
+                out.append("<table><tr><th>Field</th><th>Type</th><th>Required</th><th>Meaning</th></tr>")
+                for name, prop in schema["properties"].items():
+                    out.append(f"<tr><td><code>{e(name)}</code></td><td>{e(prop['type'])}</td>"
+                               f"<td>{'yes' if name in schema['required'] else ''}</td>"
+                               f"<td>{e(prop.get('description', ''))}</td></tr>")
+                out.append("</table>")
+    out.append("</body></html>")
+    return "".join(out)
+
+
+PAGE = """<!doctype html><html lang="fr"><meta charset="utf-8"><title>Moteur de recherche local</title>
+<p>Le moteur tourne. Tout se pilote depuis Claude Code, il n'y a rien à faire ici.</p>
+<p><a href="/api/docs">Documentation de l'API</a></p></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "gmskit-engine"
+    sys_version = ""
+    timeout = 30  # a client that stalls mid-body or idles on keep-alive would otherwise pin a thread for good
+
+    def log_message(self, fmt, *args):  # errors are logged by reply(); polls would flood the log
+        pass
+
+    def reply(self, code, body=b"", ctype="application/json", headers=()):
+        if ctype == "application/json":
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Engine", MARK)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in headers:
+            self.send_header(k, v)
+        if self.close_connection:  # tell the client too, so it never reuses the socket
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        if code >= 400:
+            log(f"{self.command} {self.path.split('?')[0]!r} -> {code}")  # repr: no control characters in the log
+
+    def fail(self, code, message):
+        if self.command != "GET":  # a refused POST or DELETE may leave its body unread on the socket
+            self.close_connection = True
+        self.reply(code, {"code": code, "message": message})
+
+    def guard(self):
+        """Host (DNS rebinding) and Origin (cross-site posts) checks, plus the optional key."""
+        host = self.headers.get("Host", "")
+        if not HOST_OK.match(host):
+            self.close_connection = True
+            self.fail(421, "this engine answers to localhost only")
+            return False
+        origin = self.headers.get("Origin")  # only this page: a dev server on another local port is another site
+        if origin is not None and not (ORIGIN_OK.match(origin) and origin.split("://", 1)[1].lower() == host.lower()):
+            self.close_connection = True
+            self.fail(403, "requests from other websites are refused")
+            return False
+        key, path = self.server.api_key, self.path.split("?")[0]
+        if key and path not in ("/", "/api/docs", "/api/openapi.json") and not hmac.compare_digest(
+                self.headers.get("X-API-Key", "").encode("latin-1", "replace"), key.encode()):  # headers arrive as latin-1
+            self.fail(401, "missing or wrong X-API-Key")
+            return False
+        return True
+
+    def body(self):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            self.close_connection = True
+            self.fail(411, "send a Content-Length")
+            return _REPLIED
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= MAX_BODY:
+            self.close_connection = True
+            self.fail(413 if n > MAX_BODY else 400, "the body must be 1 MB or less")
+            return _REPLIED
+        try:
+            return json.loads(self.rfile.read(n) or b"null")
+        except (ValueError, RecursionError):  # bad JSON, bad UTF-8, or nested too deep to parse
+            self.fail(400, "the body is not valid JSON")
+            return _REPLIED
+
+    def download(self, jid, query=""):
+        data = self.server.store.read_csv(jid) if JOB_ID.match(jid or "") else None
+        name = file_name(self.server.store.get(jid) if data is not None else None, jid or "")
+        if data is None:
+            return self.fail(404, "no results for this job (yet)")
+        fmt = urllib.parse.parse_qs(query).get("format", ["csv"])[0]
+        if fmt == "json":  # the same rows, every value a string, as in the CSV
+            rows = list(csv.DictReader(io.StringIO(data.decode("utf-8", "replace"))))
+            return self.reply(200, json.dumps(rows, ensure_ascii=False).encode(), "application/json; charset=utf-8",
+                              [("Content-Disposition", f'attachment; filename="{name}.json"')])
+        if fmt == "leads":
+            return self.reply(200, jobs.leads_csv(data), "text/csv; charset=utf-8",
+                              [("Content-Disposition", f'attachment; filename="{name}-leads.csv"')])
+        if fmt != "csv":
+            return self.fail(400, "format must be csv, leads or json")
+        self.reply(200, jobs.guard_csv(data), "text/csv; charset=utf-8",  # a spreadsheet opens it: no formulas
+                   [("Content-Disposition", f'attachment; filename="{name}.csv"')])
+
+    def do_GET(self):
+        if not self.guard():
+            return
+        path, _, query = self.path.partition("?")
+        store = self.server.store
+        if path == "/api/v1/jobs":  # null when empty, as before: the docs' health check
+            return self.reply(200, [jobs.public(j) for j in store.all()] or None)
+        m = JOB_PATH.match(path)
+        if m:
+            if m.group(2):
+                return self.download(m.group(1), query)
+            job = store.get(m.group(1))
+            return self.reply(200, jobs.public(job)) if job else self.fail(404, "job not found")
+        if path == "/download":
+            return self.download(urllib.parse.parse_qs(query).get("id", [""])[0], query)
+        if path == "/api/docs":
+            nonce = secrets.token_urlsafe(16)
+            csp = f"default-src 'none'; style-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            return self.reply(200, docs_page(nonce).encode(), "text/html; charset=utf-8",
+                              [("Content-Security-Policy", csp)])
+        if path == "/api/openapi.json":
+            return self.reply(200, OPENAPI)
+        if path == "/":
+            return self.reply(200, PAGE.encode(), "text/html; charset=utf-8",
+                              [("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")])
+        self.fail(404, "not found")
+
+    do_HEAD = do_GET  # the same headers (X-Engine included), no body
+
+    def do_POST(self):
+        if not self.guard():
+            return
+        if self.path.split("?")[0] != "/api/v1/jobs":
+            return self.fail(404, "not found")
+        body = self.body()
+        if body is _REPLIED:
+            return
+        try:
+            name, data = jobs.validate(body)
+        except ValueError as e:
+            return self.fail(422, str(e))
+        try:
+            jid = self.server.store.create(name, data)
+        except (UnicodeEncodeError, ValueError) as e:  # validate() keeps these out; a belt for the braces
+            return self.fail(422, f"invalid body: {e}")
+        except sqlite3.Error as e:  # a full disk or a locked database: answer, do not drop the connection
+            return self.fail(500, f"could not store the job: {e}")
+        self.server.worker.wake.set()
+        log(f"job {jid} created: {len(data['keywords'])} keyword(s)")
+        self.reply(201, {"id": jid})
+
+    def do_DELETE(self):
+        if not self.guard():
+            return
+        m = JOB_PATH.match(self.path.split("?")[0])
+        if not m or m.group(2):
+            return self.fail(404, "not found")
+        if not self.server.store.delete(m.group(1)):  # delete first: a job claimed after the cancel sees it is gone
+            return self.fail(404, "job not found")
+        self.server.worker.cancel(m.group(1))
+        log(f"job {m.group(1)} deleted")
+        self.reply(200, {"message": "deleted"})
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # on Windows SO_REUSEADDR would let a second server share the port
+    daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer.server_bind also calls socket.getfqdn(), a reverse DNS lookup that took over
+        # 30 s on a macOS runner before the engine could answer. The name is never used here.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+
+def port_taken(port):
+    """True if something answers on 127.0.0.1:port. With SO_REUSEADDR, macOS lets a new server bind
+    127.0.0.1:port while another listens on *:port and takes its traffic."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+class Server6(Server):
+    address_family = socket.AF_INET6
+
+
+def lock_data(folder):
+    """An exclusive lock on <folder>/engine.lock, held for the engine's life: a second engine on the same
+    data (serve.py --port N by hand) would flip the first one's job to pending and cut its CSV."""
+    os.makedirs(folder, exist_ok=True)
+    f = open(os.path.join(folder, "engine.lock"), "a+")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise OSError("its engine.lock is held")
+    return f
+
+
+def in_container():
+    """True inside a Docker or Podman container (each leaves its marker file at the root)."""
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def make_servers(port, store, worker, api_key="", host="127.0.0.1"):
+    """The server on host:port. On 127.0.0.1 also one on [::1]:port when this machine has IPv6
+    loopback (Windows tries ::1 first for "localhost" and waits ~2 s before falling back)."""
+    if port and port_taken(port):
+        raise OSError(f"something already listens on port {port}")
+    servers = [Server((host, port), Handler)]
+    if host == "127.0.0.1":
+        try:
+            servers.append(Server6(("::1", servers[0].server_address[1]), Handler))
+        except OSError:
+            pass
+    for s in servers:
+        s.store, s.worker, s.api_key = store, worker, api_key
+    return servers
+
+
+def main():
+    ap = argparse.ArgumentParser(description="The kit's Google Maps engine (local HTTP API).")
+    ap.add_argument("--port", type=int, help="default: SCRAPER_PORT from the environment or .env, else 8747")
+    ap.add_argument("--data", default=os.path.join(browser.HOME, "data"), help="jobs and results folder")
+    ap.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "0.0.0.0"),
+                    help="0.0.0.0 is accepted inside a container only (default: 127.0.0.1)")
+    a = ap.parse_args()
+    if a.host != "127.0.0.1" and not in_container():
+        # On a laptop or server 0.0.0.0 opens the engine to the network: the Host check stops DNS
+        # rebinding from a browser, not a machine that sends "Host: localhost" itself.
+        sys.exit("✗ --host 0.0.0.0 is accepted inside a container only. On this machine the engine listens on "
+                 "127.0.0.1, which keeps other machines out.")
+    env = read_env()
+    try:
+        port = a.port or int(env["SCRAPER_PORT"] or 8747)
+    except ValueError:
+        sys.exit(f"✗ SCRAPER_PORT is not a number: {env['SCRAPER_PORT']!r}")
+    browser.make_home()
+    browser.sweep_profiles()
+    try:
+        hold = lock_data(a.data)  # noqa: F841 - held for the engine's life
+    except OSError as e:
+        sys.exit(f"✗ Another engine already uses {a.data}: {e}. Stop it first (python3 scripts/engine.py stop).")
+    store = jobs.Store(a.data)
+    headless = env["SCRAPER_HEADLESS"].strip().lower() not in ("0", "false", "no", "off")
+    worker = jobs.Worker(store, log, headless=headless)
+    try:
+        servers = make_servers(port, store, worker, env["SCRAPER_API_KEY"], a.host)
+    except OSError as e:
+        sys.exit(f"✗ Cannot listen on {a.host}:{port}: {e}")
+    # Only now: an engine that cannot bind (another one runs on this data) must not touch its jobs.
+    resumed, failed = store.recover()
+    if resumed:
+        log(f"{resumed} job(s) were still working when the engine last stopped: they resume from their last "
+            "finished keyword")
+    if failed:
+        log(f"{failed} job(s) stopped mid-run {jobs.MAX_RESUMES + 1} times: marked failed, rows kept")
+    worker.start()
+    chrome = browser.find_chrome()
+    where = f"http://localhost:{port}" if a.host == "127.0.0.1" else \
+        f"{a.host}:{port} in this container, published on the host's 127.0.0.1"
+    log(f"engine {VERSION} on {where} (browser: {chrome or 'none found'}{'' if headless else ', as a window'}"
+        f"{', API key required' if env['SCRAPER_API_KEY'] else ''})")
+    if not headless and browser.always_headless(chrome):
+        log("SCRAPER_HEADLESS=0 is set, but the only browser is the downloaded headless shell, which cannot "
+            "open a window: install Google Chrome (or Chromium, Edge, Brave) for window mode")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    if hasattr(signal, "SIGBREAK"):  # Windows: scripts/engine.py stop sends Ctrl-Break to the engine's group
+        signal.signal(signal.SIGBREAK, lambda *_: sys.exit(0))
+    for s in servers[1:]:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    code = 0
+    try:
+        servers[0].serve_forever()
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:  # noqa: BLE001
+        log(f"engine crashed: {type(e).__name__}: {e}")
+        code = 1
+    finally:
+        worker.shutdown(wait=8)  # the job in progress saves its place and resumes on the next start
+        log("engine stopped")
+        # Website-pass threads may still be inside a fetch (up to SITE_HARD s each); the interpreter
+        # would wait for them before closing the socket. The job is already saved: leave now.
+        os._exit(code)
+
+
+if __name__ == "__main__":
+    main()

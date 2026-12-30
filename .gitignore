@@ -1,0 +1,15 @@
+# Vos données : jamais dans le dépôt
+profil.json
+profil.json.tmp
+ne-pas-contacter.txt
+output/
+results-*.csv
+results-*.json
+.env
+
+# Le moteur et son navigateur
+.engine/
+__pycache__/
+*.pyc
+.venv/
+.claude/settings.local.json

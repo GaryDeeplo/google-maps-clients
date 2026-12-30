@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python scripts/profil.py etat)",
+      "Bash(python3 scripts/profil.py etat)",
+      "Bash(python scripts/profil.py signes)",
+      "Bash(python3 scripts/profil.py signes)",
+      "Bash(python scripts/profil.py verifier)",
+      "Bash(python3 scripts/profil.py verifier)",
+      "Bash(python scripts/profil.py apercu)",
+      "Bash(python3 scripts/profil.py apercu)",
+      "Bash(python scripts/prospecter.py:*)",
+      "Bash(python3 scripts/prospecter.py:*)",
+      "Bash(python scripts/score.py:*)",
+      "Bash(python3 scripts/score.py:*)",
+      "Bash(python scripts/engine.py status)",
+      "Bash(python3 scripts/engine.py status)",
+      "Bash(python scripts/engine.py stop)",
+      "Bash(python3 scripts/engine.py stop)"
+    ],
+    "ask": [
+      "Bash(python scripts/profil.py valider:*)",
+      "Bash(python3 scripts/profil.py valider:*)",
+      "Bash(python scripts/profil.py refus:*)",
+      "Bash(python3 scripts/profil.py refus:*)"
+    ]
+  }
+}
